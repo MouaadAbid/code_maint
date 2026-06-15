@@ -1,65 +1,89 @@
-from flask import Flask, request, render_template
+from flask import Flask, request, render_template, jsonify
 from math import sqrt
 from datetime import datetime
 
-app = Flask('my_distance')
+app = Flask(__name__)
 
-distances = list()
+# stockage en mémoire (historique)
+distances = []
 
-@app.route('/', methods=['GET', 'POST'])
-def html_calculate():
-    if request.method == 'GET':
-    # Si get, afficher la page vide
-        return render_template('index.html', result=None)
-    if request.method == 'POST':
-    # Si post, calculer et afficher le résultat
-        eNd = tuple(map(lambda x: int(x), request.form['apoint'].split(',')[0:2]))
-        start = list(map(lambda y: int(y), request.form['bpoint'].split(',')[0:2]))
-        startPoint = start
-        result_tmp = sqrt((eNd[1] - start[1])**2 + (eNd[0] - startPoint[0])**2)
-        EndPoint = eNd
-        result =             {
-                    'requested_at': datetime.now(),
-                    'result_distance': result_tmp,
-                    'start_point': startPoint,
-                    'end_point': EndPoint
-                }
-        distances.append({
-                    'requested_at': datetime.now(),
-                    'result_distance': result_tmp,
-                    'start_point': startPoint,
-                    'end_point': EndPoint
-                })    
-        return render_template('index.html', result=result)
 
-@app.route('/api')
-def index():
-    return {}
+# =========================
+# CORE LOGIC (clean code)
+# =========================
+def calculate_distance(a, b):
+    """Calculate Euclidean distance between two points"""
+    return sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)
 
-@app.route('/api/distances')
-def already_calculated():
-    starttime = datetime.now()
-    result = list(map(lambda x: {
-                    'requested_at': x['requested_at'],
-                    'result_distance': x['result_distance'],
-                    'start_point': x['start_point'],
-                    'end_point': x['end_point']        
-    }, distances))
-    end = datetime.now()
-    return result
-    print(f'result given in {end - starttime} secondes')
 
-@app.route('/api/distance', methods=['POST', 'GET', 'PUT'])
-def Calculate():
-    startPoint = request.json['start_point']
-    startPoint = list(map(lambda y: int(y), request.json['start_point'].split(',')[0:2]))
-    EndPoint = tuple(map(lambda x: int(x), request.json['end_point'].split(',')[0:2]))
-    
-    result_tmp = sqrt((EndPoint[1] - startPoint[1])**2 + (EndPoint[0] - startPoint[0])**2)
-    result =             {
-                'requested_at': datetime.now(),
-                'result_distance': result_tmp,
-                'start_point': startPoint,
-                'end_point': EndPoint
-            }
-    return result    
+def parse_point(point_str):
+    """Convert 'x,y' string into [x, y] list of integers"""
+    try:
+        x, y = point_str.split(",")[0:2]
+        return [int(x), int(y)]
+    except Exception:
+        raise ValueError("Invalid format. Expected 'x,y'")
+
+
+def build_result(start, end, distance):
+    """Build response object"""
+    return {
+        "requested_at": datetime.now().isoformat(),
+        "result_distance": distance,
+        "start_point": start,
+        "end_point": end
+    }
+
+
+# =========================
+# WEB INTERFACE
+# =========================
+@app.route("/", methods=["GET", "POST"])
+def home():
+    if request.method == "GET":
+        return render_template("index.html", result=None)
+
+    start = parse_point(request.form["apoint"])
+    end = parse_point(request.form["bpoint"])
+
+    distance = calculate_distance(start, end)
+    result = build_result(start, end, distance)
+
+    distances.append(result)
+
+    return render_template("index.html", result=result)
+
+
+# =========================
+# API ROUTES
+# =========================
+@app.route("/api", methods=["GET"])
+def api_status():
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/distances", methods=["GET"])
+def get_all_distances():
+    return jsonify(distances)
+
+
+@app.route("/api/distance", methods=["POST"])
+def calculate_api_distance():
+    data = request.get_json()
+
+    start = parse_point(data["start_point"])
+    end = parse_point(data["end_point"])
+
+    distance = calculate_distance(start, end)
+    result = build_result(start, end, distance)
+
+    distances.append(result)
+
+    return jsonify(result)
+
+
+# =========================
+# RUN APP
+# =========================
+if __name__ == "__main__":
+    app.run(debug=True)
